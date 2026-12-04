@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Boo Share</string>
+    <string name="widget_name">Boo Share Moment</string>
+    <string name="widget_description">Shows the latest encrypted photo or love note received from your partner.</string>
+    <string name="widget_empty_title">Waiting for a sweet moment</string>
+    <string name="widget_empty_subtitle">Open Boo Share to send a private photo or note</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="tab_memories">Memories</string>
+    <string name="tab_calendar">Calendar</string>
+    <string name="tab_vault">Vault &amp; Widget</string>
+    <string name="cd_app_hero">Warm tabletop journal and love letter illustration</string>
+    <string name="cd_empty_memories">Empty keepsake illustration</string>
+    <string name="cd_encrypted_badge">End-to-end encrypted</string>
+    <string name="cd_share_memory">Share a new memory</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_copy">Copy to clipboard</string>
+    <string name="cd_share">Share invite</string>
+    <string name="cd_delete">Delete memory</string>
+    <string name="cd_pin">Pin memory</string>
+    <string name="cd_open_link">Open link in browser</string>
+    <string name="cd_add_to_calendar">Add to device calendar</string>
+</resources>

@@ -1,0 +1,279 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMemberUids(list) {
+      return list is list &&
+             list.size() >= 1 &&
+             list.size() <= 2 &&
+             list[0] is string &&
+             isValidId(list[0]) &&
+             (list.size() == 1 || (list[1] is string && isValidId(list[1]) && list[1] != list[0]));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('activeSpaceId' in data) || (data.activeSpaceId is string && isValidId(data.activeSpaceId)));
+    }
+
+    function isValidCoupleSpace(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.creatorUid is string && isValidId(data.creatorUid) &&
+             isValidMemberUids(data.memberUids) &&
+             data.memberNames is map && data.memberNames.size() >= 1 && data.memberNames.size() <= 2 &&
+             isValidInviteCode(data.inviteCode) &&
+             data.keySalt is string && data.keySalt.size() >= 16 && data.keySalt.size() <= 64 &&
+             data.keyCheckCiphertext is string && data.keyCheckCiphertext.size() >= 16 && data.keyCheckCiphertext.size() <= 512 &&
+             data.keyCheckIv is string && data.keyCheckIv.size() >= 12 && data.keyCheckIv.size() <= 64;
+    }
+
+    function isValidSpaceInvite(data) {
+      return data.spaceId is string && isValidId(data.spaceId) &&
+             data.spaceName is string && data.spaceName.size() >= 1 && data.spaceName.size() <= 80 &&
+             data.creatorUid is string && isValidId(data.creatorUid) &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80 &&
+             data.keySalt is string && data.keySalt.size() >= 16 && data.keySalt.size() <= 64 &&
+             data.keyCheckCiphertext is string && data.keyCheckCiphertext.size() >= 16 && data.keyCheckCiphertext.size() <= 512 &&
+             data.keyCheckIv is string && data.keyCheckIv.size() >= 12 && data.keyCheckIv.size() <= 64 &&
+             data.active is bool;
+    }
+
+    function isValidEncryptedMemory(data) {
+      return data.type in ['PHOTO', 'NOTE', 'LINK', 'EVENT'] &&
+             data.senderUid is string && isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             isValidMemberUids(data.memberUids) &&
+             data.ciphertext is string && data.ciphertext.size() >= 16 && data.ciphertext.size() <= 750000 &&
+             data.iv is string && data.iv.size() >= 12 && data.iv.size() <= 64 &&
+             data.pinned is bool &&
+             (!('reaction' in data) || (data.reaction is string && data.reaction.size() <= 16));
+    }
+
+    // --- Collection 1: Private User Profiles ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'activeSpaceId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeSpaceId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection 2: Private 2-Person Couple Spaces ---
+    match /spaces/{spaceId} {
+      allow get: if isSignedIn() && isValidId(spaceId) && (request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(spaceId) &&
+                       incoming().keys().hasAll([
+                         'name', 'creatorUid', 'memberUids', 'memberNames',
+                         'inviteCode', 'keySalt', 'keyCheckCiphertext', 'keyCheckIv',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'creatorUid', 'memberUids', 'memberNames',
+                         'inviteCode', 'keySalt', 'keyCheckCiphertext', 'keyCheckIv',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCoupleSpace(incoming()) &&
+                       incoming().creatorUid == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(spaceId) &&
+                       isValidCoupleSpace(incoming()) &&
+                       incoming().creatorUid == existing().creatorUid &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().keySalt == existing().keySalt &&
+                       incoming().keyCheckCiphertext == existing().keyCheckCiphertext &&
+                       incoming().keyCheckIv == existing().keyCheckIv &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) && (
+                         // Action 1: Partner joins open 1-member couple space via active invite
+                         (
+                           existing().memberUids.size() == 1 &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           incoming().memberUids.size() == 2 &&
+                           existing().memberUids[0] in incoming().memberUids &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'memberNames', 'updatedAt']) &&
+                           exists(/databases/$(database)/documents/invites/$(existing().inviteCode)) &&
+                           get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.active == true &&
+                           get(/databases/$(database)/documents/invites/$(existing().inviteCode)).data.spaceId == spaceId
+                         ) ||
+                         // Action 2: Existing partner updates couple space name or display names
+                         (
+                           (request.auth.uid in existing().memberUids) &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'memberNames', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(spaceId) && existing().creatorUid == request.auth.uid;
+
+      // --- Subcollection: Encrypted Shared Memories (Photos, Notes, Links, Calendar Events) ---
+      match /items/{itemId} {
+        allow get: if isSignedIn() && isValidId(spaceId) && isValidId(itemId) && (request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() &&
+                         isValidId(spaceId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll([
+                           'type', 'senderUid', 'senderName', 'memberUids',
+                           'ciphertext', 'iv', 'pinned', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'type', 'senderUid', 'senderName', 'memberUids',
+                           'ciphertext', 'iv', 'pinned', 'reaction', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidEncryptedMemory(incoming()) &&
+                         incoming().senderUid == request.auth.uid &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         exists(/databases/$(database)/documents/spaces/$(spaceId)) &&
+                         (request.auth.uid in get(/databases/$(database)/documents/spaces/$(spaceId)).data.memberUids) &&
+                         incoming().memberUids == get(/databases/$(database)/documents/spaces/$(spaceId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(spaceId) &&
+                         isValidId(itemId) &&
+                         isValidEncryptedMemory(incoming()) &&
+                         (request.auth.uid in existing().memberUids) &&
+                         incoming().type == existing().type &&
+                         incoming().senderUid == existing().senderUid &&
+                         incoming().senderName == existing().senderName &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) && (
+                           // Action 1: Either partner reacts or pins a memory
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['reaction', 'pinned', 'updatedAt'])
+                           ) ||
+                           // Action 2: Original sender edits encrypted payload
+                           (
+                             existing().senderUid == request.auth.uid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['ciphertext', 'iv', 'updatedAt'])
+                           ) ||
+                           // Action 3: Sync partner membership after partner joins space
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                             incoming().memberUids == get(/databases/$(database)/documents/spaces/$(spaceId)).data.memberUids
+                           )
+                         );
+
+        allow delete: if isSignedIn() &&
+                         isValidId(spaceId) &&
+                         isValidId(itemId) &&
+                         (request.auth.uid in existing().memberUids) &&
+                         existing().senderUid == request.auth.uid;
+      }
+    }
+
+    // --- Collection 3: Non-Listable Invite Tokens ---
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidInviteCode(inviteCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       incoming().keys().hasAll([
+                         'spaceId', 'spaceName', 'creatorUid', 'creatorName',
+                         'keySalt', 'keyCheckCiphertext', 'keyCheckIv', 'active',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'spaceId', 'spaceName', 'creatorUid', 'creatorName',
+                         'keySalt', 'keyCheckCiphertext', 'keyCheckIv', 'active',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSpaceInvite(incoming()) &&
+                       incoming().creatorUid == request.auth.uid &&
+                       incoming().active == true &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       existsAfter(/databases/$(database)/documents/spaces/$(incoming().spaceId)) &&
+                       getAfter(/databases/$(database)/documents/spaces/$(incoming().spaceId)).data.creatorUid == request.auth.uid &&
+                       getAfter(/databases/$(database)/documents/spaces/$(incoming().spaceId)).data.inviteCode == inviteCode;
+
+      allow update: if isSignedIn() &&
+                       isValidInviteCode(inviteCode) &&
+                       isValidSpaceInvite(incoming()) &&
+                       existing().active == true &&
+                       incoming().spaceId == existing().spaceId &&
+                       incoming().creatorUid == existing().creatorUid &&
+                       incoming().creatorName == existing().creatorName &&
+                       incoming().keySalt == existing().keySalt &&
+                       incoming().keyCheckCiphertext == existing().keyCheckCiphertext &&
+                       incoming().keyCheckIv == existing().keyCheckIv &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) && (
+                         // Action 1: Creator updates spaceName or deactivates invite
+                         (
+                           existing().creatorUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'spaceName', 'updatedAt'])
+                         ) ||
+                         // Action 2: Joining partner atomically closes invite (active -> false)
+                         (
+                           incoming().active == false &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']) &&
+                           request.auth.uid in getAfter(/databases/$(database)/documents/spaces/$(existing().spaceId)).data.memberUids
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidInviteCode(inviteCode) && existing().creatorUid == request.auth.uid;
+    }
+  }
+}

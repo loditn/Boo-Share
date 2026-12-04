@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile for an authenticated user tracking their display name and active couple space.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown to the partner inside the shared couple space."
+        },
+        "activeSpaceId": {
+          "type": "string",
+          "description": "Optional ID of the user's currently active couple space."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "CoupleSpace": {
+      "title": "CoupleSpace",
+      "description": "Private 2-person encrypted space shared by a couple.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Friendly couple space name (e.g., Alex & Jordan)."
+        },
+        "creatorUid": {
+          "type": "string",
+          "description": "UID of the partner who created the space."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded array of 1 to 2 partner UIDs authorized to access this space."
+        },
+        "memberNames": {
+          "type": "object",
+          "description": "Map of partner UID to display name."
+        },
+        "inviteCode": {
+          "type": "string",
+          "description": "Unique uppercase alphanumeric code used to look up and join the space."
+        },
+        "keySalt": {
+          "type": "string",
+          "description": "Base64-encoded random salt used with PBKDF2WithHmacSHA256 to derive the shared AES-256-GCM key locally."
+        },
+        "keyCheckCiphertext": {
+          "type": "string",
+          "description": "Base64-encoded AES-256-GCM ciphertext verifying the partner entered the right shared passphrase."
+        },
+        "keyCheckIv": {
+          "type": "string",
+          "description": "Base64-encoded 12-byte IV for keyCheckCiphertext."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "name",
+        "creatorUid",
+        "memberUids",
+        "memberNames",
+        "inviteCode",
+        "keySalt",
+        "keyCheckCiphertext",
+        "keyCheckIv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SpaceInvite": {
+      "title": "SpaceInvite",
+      "description": "Single-lookup invite token allowing a partner to verify the shared passphrase and join a CoupleSpace.",
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string",
+          "description": "ID of the target CoupleSpace."
+        },
+        "spaceName": {
+          "type": "string",
+          "description": "Name of the target CoupleSpace."
+        },
+        "creatorUid": {
+          "type": "string",
+          "description": "UID of the space creator."
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Display name of the space creator."
+        },
+        "keySalt": {
+          "type": "string",
+          "description": "PBKDF2 salt for local key derivation."
+        },
+        "keyCheckCiphertext": {
+          "type": "string",
+          "description": "AES-256-GCM passphrase verification ciphertext."
+        },
+        "keyCheckIv": {
+          "type": "string",
+          "description": "IV for passphrase verification ciphertext."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this invite is still open for a partner to join."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "spaceId",
+        "spaceName",
+        "creatorUid",
+        "creatorName",
+        "keySalt",
+        "keyCheckCiphertext",
+        "keyCheckIv",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedMemory": {
+      "title": "EncryptedMemory",
+      "description": "An end-to-end encrypted shared photo, note, link, or calendar event belonging to a CoupleSpace.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["PHOTO", "NOTE", "LINK", "EVENT"],
+          "description": "Kind of shared memory item."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "UID of the partner who sent this item."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized array of 1 to 2 partner UIDs for zero-lookup rule authorization."
+        },
+        "ciphertext": {
+          "type": "string",
+          "description": "Base64-encoded AES-256-GCM ciphertext containing the encrypted JSON payload (including photo bytes if PHOTO)."
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64-encoded unique 12-byte GCM initialization vector."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether this memory is pinned as a favorite keepsake."
+        },
+        "reaction": {
+          "type": "string",
+          "description": "Optional short emoji reaction from the couple."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "type",
+        "senderUid",
+        "senderName",
+        "memberUids",
+        "ciphertext",
+        "iv",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document storing display name and active couple space reference."
+    },
+    "/spaces/{spaceId}": {
+      "schema": { "$ref": "#/entities/CoupleSpace" },
+      "description": "Private 2-person couple space containing membership list and E2EE key derivation metadata."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/SpaceInvite" },
+      "description": "Single-lookup pairing invite document (non-listable) allowing a partner to verify the passphrase and join."
+    },
+    "/spaces/{spaceId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/EncryptedMemory" },
+      "description": "End-to-end encrypted photos, notes, links, and shared calendar events for the couple space."
+    }
+  }
+}

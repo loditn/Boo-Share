@@ -1,0 +1,6 @@
+{
+  "name": "Boo Share",
+  "description": "A private, end-to-end encrypted couples app featuring a Shared Memories chronological timeline for photos, notes, links, and shared calendar events, plus a live home screen widget.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
